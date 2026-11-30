@@ -8,11 +8,6 @@ describe('pb-page', () => {
     cy.intercept('GET', '**/i18n/common/de.json', { fixture: 'i18n/common/de.json' });
   }
 
-  function stubLocalesWithAlias() {
-    cy.intercept('GET', '**/i18n/common/en.json', { fixture: 'i18n/common/en.json' }).as('loadEn');
-    cy.intercept('GET', '**/i18n/common/de.json', { fixture: 'i18n/common/de.json' });
-  }
-
   it('should report endpoint and language', () => {
     stubLocales();
     cy.mount('<pb-page endpoint="." require-language language="de" api-version="1.0.0"></pb-page>');
@@ -37,7 +32,7 @@ describe('pb-page', () => {
 
   it('should handle optional parameter syntax (:id?) with path-to-regexp v8 compatibility', () => {
     cy.mount('<pb-page></pb-page>');
-    cy.get('pb-page').then($el => {
+    cy.get('pb-page').then(() => {
       const testPattern = 'documentation/:id?';
 
       registry.configure(true, false, '', testPattern, 'odd,view,path');
@@ -59,7 +54,7 @@ describe('pb-page', () => {
 
   it('should handle v8 syntax patterns without conversion', () => {
     cy.mount('<pb-page></pb-page>');
-    cy.get('pb-page').then($el => {
+    cy.get('pb-page').then(() => {
       const testPattern = 'documentation/{:id}';
 
       registry.configure(true, false, '', testPattern, 'odd,view,path');
@@ -81,7 +76,7 @@ describe('pb-page', () => {
 
   it('should handle patterns without optional parameters', () => {
     cy.mount('<pb-page></pb-page>');
-    cy.get('pb-page').then($el => {
+    cy.get('pb-page').then(() => {
       const testPattern = 'api/:version/:endpoint';
 
       registry.configure(true, false, '', testPattern, '');
