@@ -359,4 +359,26 @@ describe('pb-page', () => {
         });
     });
   });
+
+  describe('unresolved flag', () => {
+    it('should keep unresolved until translations are loaded', () => {
+      let unresolvedWhileLoading;
+      cy.intercept('GET', '**/i18n/common/en.json', req => {
+        unresolvedWhileLoading = Cypress.$('pb-page').is('[unresolved]');
+        req.reply({ fixture: 'i18n/common/en.json', delay: 500 });
+      }).as('loadEn');
+      cy.mount('<pb-page unresolved language="en"></pb-page>');
+      cy.wait('@loadEn').then(() => {
+        expect(unresolvedWhileLoading, 'unresolved while the locale loads').to.be.true;
+      });
+      cy.get('pb-page').should('not.have.attr', 'unresolved');
+    });
+
+    it('should drop unresolved when translations fail to load', () => {
+      cy.intercept('GET', '**/i18n/common/en.json', { statusCode: 500, body: '' }).as('loadEn');
+      cy.mount('<pb-page unresolved language="en"></pb-page>');
+      cy.wait('@loadEn');
+      cy.get('pb-page').should('not.have.attr', 'unresolved');
+    });
+  });
 });
