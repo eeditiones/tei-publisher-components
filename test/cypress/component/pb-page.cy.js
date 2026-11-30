@@ -8,11 +8,6 @@ describe('pb-page', () => {
     cy.intercept('GET', '**/i18n/common/de.json', { fixture: 'i18n/common/de.json' });
   }
 
-  function stubLocalesWithAlias() {
-    cy.intercept('GET', '**/i18n/common/en.json', { fixture: 'i18n/common/en.json' }).as('loadEn');
-    cy.intercept('GET', '**/i18n/common/de.json', { fixture: 'i18n/common/de.json' });
-  }
-
   it('should report endpoint and language', () => {
     stubLocales();
     cy.mount('<pb-page endpoint="." require-language language="de" api-version="1.0.0"></pb-page>');
@@ -37,7 +32,7 @@ describe('pb-page', () => {
 
   it('should handle optional parameter syntax (:id?) with path-to-regexp v8 compatibility', () => {
     cy.mount('<pb-page></pb-page>');
-    cy.get('pb-page').then($el => {
+    cy.get('pb-page').then(() => {
       const testPattern = 'documentation/:id?';
 
       registry.configure(true, false, '', testPattern, 'odd,view,path');
@@ -59,7 +54,7 @@ describe('pb-page', () => {
 
   it('should handle v8 syntax patterns without conversion', () => {
     cy.mount('<pb-page></pb-page>');
-    cy.get('pb-page').then($el => {
+    cy.get('pb-page').then(() => {
       const testPattern = 'documentation/{:id}';
 
       registry.configure(true, false, '', testPattern, 'odd,view,path');
@@ -81,7 +76,7 @@ describe('pb-page', () => {
 
   it('should handle patterns without optional parameters', () => {
     cy.mount('<pb-page></pb-page>');
-    cy.get('pb-page').then($el => {
+    cy.get('pb-page').then(() => {
       const testPattern = 'api/:version/:endpoint';
 
       registry.configure(true, false, '', testPattern, '');
@@ -362,6 +357,28 @@ describe('pb-page', () => {
           cy.wrap(instance.options.ns).should('include', 'common').and('include', 'app');
           cy.wrap(instance.t('document.contents')).should('exist').and('be.a', 'string');
         });
+    });
+  });
+
+  describe('unresolved flag', () => {
+    it('should keep unresolved until translations are loaded', () => {
+      let unresolvedWhileLoading;
+      cy.intercept('GET', '**/i18n/common/en.json', req => {
+        unresolvedWhileLoading = Cypress.$('pb-page').is('[unresolved]');
+        req.reply({ fixture: 'i18n/common/en.json', delay: 500 });
+      }).as('loadEn');
+      cy.mount('<pb-page unresolved language="en"></pb-page>');
+      cy.wait('@loadEn').then(() => {
+        expect(unresolvedWhileLoading, 'unresolved while the locale loads').to.be.true;
+      });
+      cy.get('pb-page').should('not.have.attr', 'unresolved');
+    });
+
+    it('should drop unresolved when translations fail to load', () => {
+      cy.intercept('GET', '**/i18n/common/en.json', { statusCode: 500, body: '' }).as('loadEn');
+      cy.mount('<pb-page unresolved language="en"></pb-page>');
+      cy.wait('@loadEn');
+      cy.get('pb-page').should('not.have.attr', 'unresolved');
     });
   });
 });

@@ -455,6 +455,9 @@ export class PbPage extends pbMixin(LitElement) {
             language: this._i18nInstance?.language,
           });
         }
+      } finally {
+        // Translations are in (or failed): reveal the page. Plain attribute removal avoids a Lit update.
+        this.removeAttribute('unresolved');
       }
     })();
 
@@ -472,8 +475,6 @@ export class PbPage extends pbMixin(LitElement) {
 
     // this.subscribeTo('pb-global-toggle', this._toggleFeatures.bind(this));
     this.addEventListener('pb-global-toggle', this._toggleFeatures.bind(this));
-    // Avoid a Lit reactive update here; just remove the attribute instead.
-    this.removeAttribute('unresolved');
 
     logger.log('<pb-page> endpoint: %s; trigger window resize', this.endpoint);
     // Guard: some app-header implementations may not expose _notifyLayoutChanged
