@@ -1,3 +1,9 @@
+# [3.0.0-next-4.24](https://github.com/eeditiones/tei-publisher-components/compare/v3.0.0-next-4.23...v3.0.0-next-4.24) (2026-11-30)
+
+### Bug Fixes
+
+- **pb-page:** lower `unresolved` flag only after i18n is loaded ([2f6c20e](https://github.com/eeditiones/tei-publisher-components/commit/2f6c20e5bf7c46660dff50e60b0e6acdd1b6ce32)), closes [#393](https://github.com/eeditiones/tei-publisher-components/issues/393)
+
 # [3.0.0-next-4.23](https://github.com/eeditiones/tei-publisher-components/compare/v3.0.0-next-4.22...v3.0.0-next-4.23) (2026-11-03)
 
 ### Bug Fixes
