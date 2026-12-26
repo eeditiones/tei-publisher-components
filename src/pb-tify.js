@@ -21,7 +21,7 @@ function _injectStylesheet(path) {
  * can be used to navigate to a page.
  *
  * @fires pb-refresh - fired if user navigates to another page within the viewer. Parameters to be passed
- * with the event will be copied from the `@id` URL declared in the `rendering` property of the canvas.
+ * with the event will be copied from the URL (`@id` or `id`) declared in the `rendering` property of the canvas.
  * @fires pb-show-annotation - when received, opens the the manifest given in `file` and the page denoted by the
  * `order` property in the event (see `pb-facs-link`). Page counts start at 1.
  */
@@ -98,7 +98,9 @@ export class PbTify extends pbMixin(LitElement) {
   }
 
   _initViewer() {
-    if (!this.manifest) {
+    // The container is created once the element is connected. If the manifest is set before,
+    // the viewer will be initialized as soon as the page is ready (see firstUpdated).
+    if (!this.manifest || !this._container) {
       return;
     }
 
@@ -106,33 +108,40 @@ export class PbTify extends pbMixin(LitElement) {
       this._tify.destroy();
     }
 
-    this._tify = new Tify({
+    const tify = new Tify({
       manifestUrl: this.toAbsoluteURL(this.manifest, this.getEndpoint()),
     });
-    this._tify.ready.then(() => {
-      // open initial page if set earlier via pb-load-facsimile event
-      if (this._initialPages) {
-        this._tify.setPage(this._initialPages);
+    this._tify = tify;
+    tify.ready.then(() => {
+      // another manifest was requested while this one was still loading
+      if (tify !== this._tify) {
+        return;
       }
 
-      // extend tify's setPage function to allow emitting an event
-      const { app } = this._tify;
-      const originalSetPage = app.setPage;
+      // open initial page if set earlier via pb-load-facsimile event
+      if (this._initialPages) {
+        tify.setPage(this._initialPages);
+      }
 
-      app.setPage = pages => {
+      // Extend tify's setPage function to allow emitting an event. All controls within
+      // the viewer call the function on tify's internal store, so it is replaced there.
+      const store = tify.app.config.globalProperties.$store;
+      const originalSetPage = store.setPage;
+
+      store.setPage = pages => {
         const page = Array.isArray(pages) ? pages[0] : pages;
         if (this._currentPage === page) {
           return;
         }
 
-        const canvas = app.$root.canvases[page - 1];
+        const canvas = store.manifest.items[page - 1];
 
         this._switchPage(canvas);
-        originalSetPage(pages);
+        originalSetPage.call(store, pages);
         this._currentPage = page;
       };
 
-      this._setPage = app.setPage;
+      this._setPage = store.setPage;
     });
 
     this._tify.mount(this._container);
@@ -141,7 +150,7 @@ export class PbTify extends pbMixin(LitElement) {
   _switchPage(canvas) {
     const { rendering } = canvas;
     if (rendering && rendering.length > 0) {
-      const url = new URL(rendering[0]['@id']);
+      const url = new URL(rendering[0].id);
       const params = {};
       url.searchParams.forEach((value, key) => {
         params[key] = value;
@@ -168,7 +177,23 @@ export class PbTify extends pbMixin(LitElement) {
     const viewportBounds = viewport.getBounds();
 
     const [x1, y1, w, h] = coordinates;
-    const rect = viewport.imageToViewportRectangle(x1, y1, w, h);
+    // If two pages are shown side by side, coordinates relate to the image of the current page.
+    // Tify uses a transparent image as placeholder if the first or last page has no counterpart.
+    const { app, options } = this._tify;
+    const pages = options.pages.filter(page => page > 0);
+    if (app.config.globalProperties.$store.isReversed) {
+      pages.reverse();
+    }
+    const images = [];
+    for (let i = 0; i < viewer.world.getItemCount(); i += 1) {
+      const item = viewer.world.getItemAt(i);
+      if (item.getOpacity() > 0) {
+        images.push(item);
+      }
+    }
+    const index = pages.indexOf(this._currentPage || this._initialPages);
+    const image = images[Math.max(index, 0)] || viewport;
+    const rect = image.imageToViewportRectangle(x1, y1, w, h);
 
     // Scroll into view if necessary
     if (!viewportBounds.containsPoint(rect.getTopLeft())) {
