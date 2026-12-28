@@ -27,6 +27,15 @@ RUN mkdir -p tei-publisher-app \
     && mkdir -p resources/lib resources/scripts resources/i18n/common
 WORKDIR /tmp/tei-publisher-app
 
+# The XAR was downloaded from a running eXist instance, which removes the
+# password from repo.xml after installing a package. Without a password,
+# eXist 6.4.2 creates the declared user as a disabled non-login account,
+# and tests logging in as tei would fail. Re-add the default password
+# (same default as in karma.conf.js) before the XAR is repacked below.
+RUN if ! grep -q 'password=' repo.xml; then \
+        sed -i 's|\(<permissions[^>]*\) mode=|\1 password="simple" mode=|' repo.xml; \
+    fi
+
 # Inject the webcomponents built in this repo (tp_config.json sets script.webcomponents=local)
 COPY dist/*.js resources/lib/
 COPY dist/*.js resources/scripts/
