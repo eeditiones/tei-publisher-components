@@ -1,3 +1,10 @@
+# [3.7.0](https://github.com/eeditiones/tei-publisher-components/compare/v3.6.10...v3.7.0) (2026-12-28)
+
+
+### Features
+
+* **pb-tify:** update to version 0.36.2 with support for v3 manifests ([29f7d80](https://github.com/eeditiones/tei-publisher-components/commit/29f7d80b757aa3b8276c5a693b626615601727d0))
+
 ## [3.6.10](https://github.com/eeditiones/tei-publisher-components/compare/v3.6.9...v3.6.10) (2026-11-27)
 
 
