@@ -55,6 +55,22 @@ describe('pb-facsimile', () => {
   });
 });
 
+/**
+ * Wait until an image is displayed. Call this before creating the elements: the event
+ * may be fired before `fixture` returns and would be missed otherwise.
+ */
+function imageLoaded() {
+  return new Promise(resolve => {
+    const listener = ev => {
+      if (ev.detail.status === 'loaded') {
+        document.removeEventListener('pb-facsimile-status', listener);
+        resolve();
+      }
+    };
+    document.addEventListener('pb-facsimile-status', listener);
+  });
+}
+
 describe('request handling', () => {
   /**
    * @type {import('sinon').SinonFakeXMLHttpRequestStatic}
@@ -129,7 +145,8 @@ describe('request handling', () => {
         );
       });
     };
-    const el = await fixture(`
+    const loaded = imageLoaded();
+    await fixture(`
       <div>
         <pb-facsimile
           base-uri="https://apps.existsolutions.com/cantaloupe/iiif/2/"
@@ -160,9 +177,7 @@ describe('request handling', () => {
       </div>
     `);
 
-    const facsimile = el.querySelector('pb-facsimile');
-
-    await oneEvent(facsimile, 'pb-facsimile-status');
+    await loaded;
 
     // For some reason the previous test can leak into this one. Filter to only expected URLs
     expect(
@@ -234,7 +249,8 @@ describe('request handling', () => {
         );
       });
     };
-    const el = await fixture(`
+    const loaded = imageLoaded();
+    await fixture(`
       <div>
         <pb-facsimile
           base-uri="https://apps.existsolutions.com/cantaloupe/iiif/2/"
@@ -265,9 +281,7 @@ describe('request handling', () => {
       </div>
     `);
 
-    const facsimile = el.querySelector('pb-facsimile');
-
-    await oneEvent(facsimile, 'pb-facsimile-status');
+    await loaded;
 
     expect(requests.length).to.equal(2, 'there should have been exactly one request here');
     expect(requests[0].url).to.equal(

@@ -22,7 +22,7 @@ export async function waitForPage(template, type = 'pb-page-ready') {
 
   const el = await fixture(template);
 
-  await waitUntil(() => initDone, 'waiting for pb-page-ready', { timeout: 5000 });
+  await waitUntil(() => initDone, `waiting for ${type}`, { timeout: 5000 });
 
   return el;
 }

@@ -1,16 +1,23 @@
 /* eslint-disable no-unused-expressions */
 import { fixture, expect } from '@open-wc/testing';
+import { cleanup } from './util.js';
 
 import '../src/pb-document.js';
 import '../src/pb-page.js';
 import '../src/pb-view.js';
 
+// The tests below call the methods of pb-view directly. There is no server at the given endpoint,
+// so `pb-page-ready` is never fired. Setting `on-update` prevents pb-view from waiting for this event:
+// otherwise the views would start loading as soon as `pb-page-ready` is fired by a later test,
+// and delay its requests.
 describe('pb-view static data paths', () => {
+  afterEach(cleanup);
+
   it('builds base path from static prefix and document path', async () => {
     const el = await fixture(`
       <pb-page endpoint="/exist/apps/tei-publisher">
         <pb-document id="document1" path="doc/quickstart.xml" odd="docbook" view="div"></pb-document>
-        <pb-view src="document1" static="cached"></pb-view>
+        <pb-view src="document1" static="cached" on-update></pb-view>
       </pb-page>
     `);
 
@@ -22,7 +29,7 @@ describe('pb-view static data paths', () => {
     const el = await fixture(`
       <pb-page endpoint="/exist/apps/tei-publisher">
         <pb-document id="document1" path="doc/quickstart.xml" odd="docbook" view="div"></pb-document>
-        <pb-view src="document1" static="cached"></pb-view>
+        <pb-view src="document1" static="cached" on-update></pb-view>
       </pb-page>
     `);
 
@@ -51,7 +58,7 @@ describe('pb-view static data paths', () => {
     const el = await fixture(`
       <pb-page endpoint="/exist/apps/tei-publisher">
         <pb-document id="document1" path="doc/quickstart.xml" odd="docbook" view="div"></pb-document>
-        <pb-view src="document1" static="cached"></pb-view>
+        <pb-view src="document1" static="cached" on-update></pb-view>
       </pb-page>
     `);
 
@@ -68,7 +75,7 @@ describe('pb-view static data paths', () => {
     const el = await fixture(`
       <pb-page endpoint="/exist/apps/tei-publisher">
         <pb-document id="document1" path="doc/missing.xml" odd="docbook" view="div"></pb-document>
-        <pb-view src="document1" static="cached"></pb-view>
+        <pb-view src="document1" static="cached" on-update></pb-view>
       </pb-page>
     `);
 
@@ -95,7 +102,7 @@ describe('pb-view static data paths', () => {
     const el = await fixture(`
       <pb-page endpoint="/exist/apps/tei-publisher">
         <pb-document id="document1" path="doc/missing.xml" odd="docbook" view="div"></pb-document>
-        <pb-view src="document1" static="cached"></pb-view>
+        <pb-view src="document1" static="cached" on-update></pb-view>
       </pb-page>
     `);
 
