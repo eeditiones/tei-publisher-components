@@ -28,6 +28,7 @@ export class PbSearch extends themableMixin(pbMixin(LitElement)) {
       action: {
         type: String,
       },
+      /** Name of the submitted search parameter. Defaults to `query`. */
       name: {
         type: String,
       },
@@ -64,9 +65,9 @@ export class PbSearch extends themableMixin(pbMixin(LitElement)) {
        * relative to the endpoint defined on a surrounding `pb-page`.
        *
        * Upon autocomplete, the current input by the user will be sent with a query parameter
-       * `query`. The name/values of form controls nested within `pb-search` or subforms will also be
-       * appended to the request as parameters. This allows the server side code to distinguish
-       * different states.
+       * `query`, regardless of `name`. The name/values of form controls nested within `pb-search`
+       * or subforms will also be appended to the request as parameters. This allows the server
+       * side code to distinguish different states.
        */
       source: {
         type: String,
@@ -95,7 +96,7 @@ export class PbSearch extends themableMixin(pbMixin(LitElement)) {
     });
 
     registry.subscribe(this, state => {
-      this.value = state.query || '';
+      this.value = state[this.name] || '';
       this.start = state.start || 1;
       if (this.submitOnLoad) {
         this.emitTo('pb-load', {
@@ -153,7 +154,7 @@ export class PbSearch extends themableMixin(pbMixin(LitElement)) {
         <div class="input-wrapper">
           <input
             id="search"
-            name="query"
+            name="${this.name}"
             type="search"
             placeholder="${translate(this.placeHolder)}"
             .value="${this.value}"
