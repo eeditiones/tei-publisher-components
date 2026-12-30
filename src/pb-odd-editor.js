@@ -32,6 +32,8 @@ import { get as i18n, translate } from './pb-i18n.js';
  * @cssprop --pb-heading-font-family - font family used for headings
  * @cssprop --pb-heading-font-weight
  * @cssprop --pb-heading-line-height
+ * @deprecated Replaced by `<oddity-odd-editor>` from `@teipublisher/odd-editor`, which jinks-generated
+ *   apps use from jinks 11.1.0 on. This element will be removed in the next major release.
  */
 export class PbOddEditor extends pbHotkeys(pbMixin(LitElement)) {
   static get styles() {
@@ -469,6 +471,16 @@ export class PbOddEditor extends pbHotkeys(pbMixin(LitElement)) {
       <pb-message id="dialog" hidden></pb-message>
       <pb-message id="errorMsg"></pb-message>
     `;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (!PbOddEditor._deprecationShown) {
+      PbOddEditor._deprecationShown = true;
+      console.warn(
+        '<pb-odd-editor> is deprecated and will be removed in the next major release. Use <oddity-odd-editor> from @teipublisher/odd-editor instead.',
+      );
+    }
   }
 
   firstUpdated(changedProperties) {

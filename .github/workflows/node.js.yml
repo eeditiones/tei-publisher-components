@@ -37,11 +37,15 @@ jobs:
       - name: Build docker image
         run: docker build -t exist-db -f Dockerfile .
       - name: Start docker image
-        run: docker run --publish 8080:8080 --detach exist-db
+        run: docker run --name exist-db --publish 8080:8080 --detach exist-db
       - name: Wait for eXist
+        timeout-minutes: 5
         uses: iFaxity/wait-on-action@v1
         with:
           resource: http-get://localhost:8080/exist/apps/tei-publisher/index.html
+      - name: Show eXist log
+        if: failure()
+        run: docker cp exist-db:/exist/logs/exist.log - | tar -xO | grep -A 5 -E "ERROR|WARN" | head -n 200
       - name: npm test
         run: npm test
 
@@ -74,11 +78,15 @@ jobs:
       - name: Build docker image
         run: docker build -t exist-db -f Dockerfile .
       - name: Start docker image
-        run: docker run --publish 8080:8080 --detach exist-db
+        run: docker run --name exist-db --publish 8080:8080 --detach exist-db
       - name: Wait for eXist
+        timeout-minutes: 5
         uses: iFaxity/wait-on-action@v1
         with:
           resource: http-get://localhost:8080/exist/apps/tei-publisher/api/version
+      - name: Show eXist log
+        if: failure()
+        run: docker cp exist-db:/exist/logs/exist.log - | tar -xO | grep -A 5 -E "ERROR|WARN" | head -n 200
       - run: npm test
       - run: npx semantic-release
         env:

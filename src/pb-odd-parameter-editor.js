@@ -17,6 +17,8 @@ import { get as i18n, translate } from './pb-i18n.js';
  * @customElement
  *
  * @polymer
+ * @deprecated Replaced by `<oddity-odd-editor>` from `@teipublisher/odd-editor`, which jinks-generated
+ *   apps use from jinks 11.1.0 on. This element will be removed in the next major release.
  */
 export class PbOddParameterEditor extends LitElement {
   static get styles() {

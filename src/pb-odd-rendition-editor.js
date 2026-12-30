@@ -15,6 +15,8 @@ import '@jinntec/jinn-codemirror/dist/src/jinn-codemirror';
  * @customElement
  *
  * @polymer
+ * @deprecated Replaced by `<oddity-odd-editor>` from `@teipublisher/odd-editor`, which jinks-generated
+ *   apps use from jinks 11.1.0 on. This element will be removed in the next major release.
  */
 export class PbOddRenditionEditor extends LitElement {
   static get styles() {

@@ -1,3 +1,25 @@
+# [3.7.0](https://github.com/eeditiones/tei-publisher-components/compare/v3.6.10...v3.7.0) (2026-12-28)
+
+
+### Features
+
+* **pb-tify:** update to version 0.36.2 with support for v3 manifests ([29f7d80](https://github.com/eeditiones/tei-publisher-components/commit/29f7d80b757aa3b8276c5a693b626615601727d0))
+
+## [3.6.10](https://github.com/eeditiones/tei-publisher-components/compare/v3.6.9...v3.6.10) (2026-11-27)
+
+
+### Bug Fixes
+
+* remove dependency on outdated tippy.js, use Popover API and floating-ui instead ([eb492cd](https://github.com/eeditiones/tei-publisher-components/commit/eb492cdffa7886fbc4adbd354a7d85d7c7fd4afe))
+* show nested popovers reliably (e.g. footnotes in footnotes) ([00df614](https://github.com/eeditiones/tei-publisher-components/commit/00df614bbc699ba34014f7ddfbc79e592da85b5b))
+
+## [3.6.9](https://github.com/eeditiones/tei-publisher-components/compare/v3.6.8...v3.6.9) (2026-10-20)
+
+
+### Bug Fixes
+
+* **i18n:** avoid grammatically incorrect phrasing ([0d85db4](https://github.com/eeditiones/tei-publisher-components/commit/0d85db42938a018a9c7bdafa7982a99c2880ee4f))
+
 ## [3.6.8](https://github.com/eeditiones/tei-publisher-components/compare/v3.6.7...v3.6.8) (2026-09-12)
 
 
