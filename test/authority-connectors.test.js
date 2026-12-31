@@ -206,3 +206,181 @@ describe('Custom: local register copy contract', () => {
     expect(values).to.deep.equal({});
   });
 });
+
+/**
+ * What the click-to-view popup shows for an entity that is already annotated in a document.
+ *
+ * The document only carries the entity's *identity* (keyMap -> `ref`, plus `key`/`link`); the
+ * prose is resolved on demand: Custom.info() asks the local register first and falls back to
+ * the authority that owns the id. Exactly one of those two sources answers in practice, which
+ * is what makes a document readable both with and without a local copy - and it is why the
+ * local register is not needed to *render* a document (see annotations.xml, "What is copied
+ * into a local register entry").
+ */
+describe('Custom: detail lookup (what the popup shows)', () => {
+  let fetchStub;
+
+  beforeEach(() => {
+    fetchStub = sinon.stub(window, 'fetch');
+  });
+
+  afterEach(() => {
+    fetchStub.restore();
+  });
+
+  /** person = an unprefixed ReconciliationService plus the prefixed GND connector, as in annotate-tei.html */
+  function personCustom() {
+    const custom = new Custom(
+      '/exist/apps/tp-reconc',
+      customEl({ name: 'person', connector: 'Custom', fields: 'ref=id,key=label,link=link' }, [
+        { connector: 'ReconciliationService', endpoint: '/api/reconcile', type: 'person' },
+        { connector: 'GND', prefix: 'gnd' },
+      ]),
+    );
+    fetchStub.resetHistory();
+    return custom;
+  }
+
+  it('renders the local entry and asks no authority when the register has it', async () => {
+    const custom = personCustom();
+    const asked = [];
+    custom._connectors.forEach(c => {
+      c.info = async () => {
+        asked.push(c.name);
+        return {};
+      };
+    });
+    fetchStub.resolves({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 'gnd-999', strings: ['Goethe'], details: '<p>prose</p>' }),
+    });
+
+    const container = document.createElement('div');
+    const info = await custom.info('gnd-999', container);
+
+    expect(fetchStub.firstCall.args[0]).to.equal(
+      '/exist/apps/tp-reconc/api/register/person/gnd-999',
+    );
+    expect(container.innerHTML).to.equal('<p>prose</p>');
+    expect(info.id).to.equal('gnd-999');
+    expect(info.strings).to.deep.equal(['Goethe']);
+    // The register is authoritative for its own entries: no external round trip at all.
+    expect(asked).to.deep.equal([]);
+  });
+
+  it('falls back to the authority that owns the id when the register answers 404', async () => {
+    const custom = personCustom();
+    const asked = [];
+    // ReconciliationService is unprefixed, so it accepts anything and is asked first; GND owns
+    // gnd-* ids. The connector that resolves last is the one whose HTML the user sees.
+    custom._connectors[0].info = async () => {
+      asked.push('ReconciliationService');
+      return {};
+    };
+    custom._connectors[1].info = async (id, container) => {
+      asked.push('GND');
+      container.innerHTML = '<h3>Goethe</h3>';
+      return { id, strings: ['Goethe'] };
+    };
+    fetchStub.resolves({ ok: false, status: 404, json: async () => ({}) });
+
+    const container = document.createElement('div');
+    await custom.info('gnd-999', container);
+
+    expect(asked).to.deep.equal(['ReconciliationService', 'GND']);
+    expect(container.innerHTML).to.equal('<h3>Goethe</h3>');
+
+    // ...and a connector that does not own the id is never asked about it.
+    asked.length = 0;
+    custom._connectors[0].info = async () => {
+      asked.push('ReconciliationService');
+      return {};
+    };
+    await custom.info('kbga-actors-403', document.createElement('div'));
+    expect(asked).to.deep.equal(['ReconciliationService']);
+  });
+
+  it('rejects when the register has no entry and every connector declines', async () => {
+    const custom = personCustom();
+    custom._connectors.forEach(c => {
+      c.info = async () => {
+        throw new Error('not found');
+      };
+    });
+    fetchStub.resolves({ ok: false, status: 404, json: async () => ({}) });
+
+    let rejected = false;
+    await custom.info('gnd-999', document.createElement('div')).catch(() => {
+      rejected = true;
+    });
+    expect(rejected).to.be.true;
+  });
+});
+
+describe('Custom: repeated operations are deterministic', () => {
+  let fetchStub;
+
+  beforeEach(() => {
+    fetchStub = sinon.stub(window, 'fetch').resolves({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'found' }),
+    });
+  });
+
+  afterEach(() => {
+    fetchStub.restore();
+  });
+
+  it('POSTs byte-identical copies for a repeated selection of the same match', async () => {
+    const custom = new Custom(
+      '/exist/apps/tp-reconc',
+      customEl({ name: 'person', connector: 'Custom', fields: 'ref=id,key=label,link=link' }, [
+        { connector: 'GND', prefix: 'gnd' },
+      ]),
+    );
+    custom._connectors[0].getRecord = async () => ({
+      id: '999',
+      name: 'Goethe, Johann Wolfgang von',
+      gnd: 'https://d-nb.info/gnd/118540238',
+    });
+    const item = {
+      id: 'gnd-999',
+      label: 'Goethe, Johann Wolfgang von',
+      provider: 'GND',
+      register: 'person',
+    };
+
+    await custom.select(item);
+    await custom.select(item);
+
+    expect(fetchStub.callCount).to.equal(2);
+    const [[url1, opts1], [url2, opts2]] = fetchStub.getCalls().map(c => c.args);
+    expect(url2).to.equal(url1);
+    // A second selection must not produce a different snapshot than the first; on the server
+    // an existing entry is left untouched and answers {status: "found"} instead.
+    expect(opts2.body).to.equal(opts1.body);
+  });
+
+  it('maps the same candidate to the same properties every time', async () => {
+    const registry = new Registry(
+      connectorEl({ name: 'person', fields: 'ref=id,key=label,link=link' }),
+    );
+    const item = {
+      id: 'gnd-118540238',
+      label: 'Goethe, Johann Wolfgang von',
+      link: 'https://d-nb.info/gnd/118540238',
+    };
+
+    const first = await registry.buildProperties(item);
+    const second = await registry.buildProperties(item);
+
+    expect(second).to.deep.equal(first);
+    expect(first).to.deep.equal({
+      ref: 'gnd-118540238',
+      key: 'Goethe-Johann-Wolfgang-von',
+      link: 'https://d-nb.info/gnd/118540238',
+    });
+  });
+});
