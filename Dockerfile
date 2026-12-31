@@ -40,6 +40,7 @@ RUN if ! grep -q 'password=' repo.xml; then \
 COPY dist/*.js resources/lib/
 COPY dist/*.js resources/scripts/
 COPY i18n/common/* resources/i18n/common/
+COPY css/ resources/css/
 
 RUN ant xar
 
