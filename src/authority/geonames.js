@@ -71,7 +71,7 @@ export class GeoNames extends Registry {
    * @returns {Promise<any>} promise resolving to the JSON record returned by the endpoint
    */
   async getRecord(key) {
-    const id = this._prefix ? key.substring(this._prefix.length + 1) : key;
+    const id = this.stripPrefix(key);
     return fetch(
       `https://secure.geonames.org/getJSON?geonameId=${encodeURIComponent(id)}&username=${
         this.user

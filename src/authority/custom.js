@@ -78,6 +78,11 @@ export class Custom extends Registry {
           }
           if (response.status === 404) {
             for (const connector of this._connectors) {
+              // Only ask a connector about an id it could have produced itself; a prefixed
+              // connector handed a local register id would otherwise look up nonsense.
+              if (!connector.accepts(key)) {
+                continue;
+              }
               try {
                 // eslint-disable-next-line no-await-in-loop
                 const cr = await connector.info(key, container);
@@ -96,6 +101,37 @@ export class Custom extends Registry {
   }
 
   /**
+   * True if `record` carries anything beyond its id - i.e. it is worth copying into the
+   * local register. A nested ReconciliationService's getRecord() always resolves to at
+   * least `{id}`, even when /extend knows nothing about the requested fields; treating
+   * that as "the source answered" would shadow a following connector that has the real
+   * record, and would create a nameless local copy from the id alone.
+   *
+   * @param {Object} record
+   * @returns {boolean}
+   */
+  static hasRecordData(record) {
+    if (!record || typeof record !== 'object') {
+      return false;
+    }
+    return Object.keys(record).some(key => {
+      if (key === 'id') {
+        return false;
+      }
+      const value = record[key];
+      if (Array.isArray(value)) {
+        return value.length > 0;
+      }
+      return value !== undefined && value !== null && value !== '';
+    });
+  }
+
+  /**
+   * Copy the selected match into the local register (if the id is not already there), then
+   * return whatever the register answers. The POSTed record is deliberately built from the
+   * first nested connector that (a) owns this id and (b) has an actual record for it - and
+   * is completed with the candidate's own label/provider, so a copy always has a name and
+   * knows where it came from (see rapi:create-record and its @source attribute).
    *
    * @param {any} item
    * @returns {Promise}
@@ -103,14 +139,27 @@ export class Custom extends Registry {
   async select(item) {
     let entry;
     for (const connector of this._connectors) {
+      if (!connector.accepts(item.id)) {
+        continue;
+      }
       // eslint-disable-next-line no-await-in-loop
-      entry = await connector.getRecord(item.id).catch(() => null);
-      if (entry) {
+      const record = await connector.getRecord(item.id).catch(() => null);
+      if (Custom.hasRecordData(record)) {
+        entry = record;
         break;
       }
     }
     if (!entry) {
       return Promise.resolve(item);
+    }
+    // The register's xml:id is the id the caller saw (usually prefixed); a connector's own
+    // record may carry the stripped id instead, which must not become the local xml:id.
+    const payload = { ...entry, id: item.id };
+    if (!payload.name && item.label) {
+      payload.name = item.label;
+    }
+    if (!payload.source && item.provider) {
+      payload.source = item.provider;
     }
     return fetch(
       `${this._endpoint}/api/register/${this._register}/${encodeURIComponent(item.id)}`,
@@ -121,7 +170,7 @@ export class Custom extends Registry {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(entry),
+        body: JSON.stringify(payload),
       },
     ).then(response => {
       if (response.ok) {
@@ -141,6 +190,12 @@ export class Custom extends Registry {
    */
   async fetchExtend(id, propertyIds) {
     for (const connector of this._connectors) {
+      // An id from the local register (or from a different nested connector) must not be
+      // sent to a prefixed connector: it would strip a prefix it does not have and ask the
+      // remote service about a non-existent/wrong record.
+      if (!connector.accepts(id)) {
+        continue;
+      }
       // eslint-disable-next-line no-await-in-loop
       const result = await connector.fetchExtend(id, propertyIds).catch(() => ({}));
       if (result && Object.keys(result).length > 0) {

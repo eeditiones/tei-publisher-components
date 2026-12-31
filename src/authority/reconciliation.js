@@ -188,16 +188,14 @@ export class ReconciliationService extends Registry {
    * this inline; fetchExtend()/getRecord() below reuse the same logic rather than duplicating
    * the substring arithmetic.
    *
-   * NOTE: This assumes that `id` actually carries this connector's own prefix - it blindly
-   * chops off `this._prefix.length + 1` characters regardless of what's actually there.
-   * Custom's federated query() (custom.js) can hand this connector an id that came from a
-   * different nested connector or the local register instead, and this method has no way to
-   * detect that mismatch; it just returns a garbage substring! Callers that got the id from
-   * somewhere other than this connector's own query() should not assume
-   * _stripPrefix()/fetchExtend()/getRecord() will do anything sensible with it.
+   * Delegates to Registry.stripPrefix(), which leaves an id that does *not* carry this
+   * connector's prefix untouched: Custom's federated query()/select() (custom.js) can hand
+   * this connector an id that came from a different nested connector or the local register.
+   * Custom additionally skips this connector entirely for such ids (see Registry.accepts());
+   * this is the defensive second half of the same guarantee.
    */
   _stripPrefix(id) {
-    return this._prefix ? id.substring(this._prefix.length + 1) : id;
+    return this.stripPrefix(id);
   }
 
   /**

@@ -79,6 +79,43 @@ export class Registry {
   }
 
   /**
+   * True if `id` belongs to this connector, i.e. is one this connector itself could have
+   * produced. A connector without a `prefix` accepts any id; a prefixed one accepts only
+   * ids of the exact shape `${prefix}-…` it hands out from its own query().
+   *
+   * This exists because a match's id may come from a *different* source than the connector
+   * being asked - `Custom` federates over the local register and several nested connectors,
+   * and `Custom.select()`/`fetchExtend()`/`info()` try them in turn. Without this check a
+   * GeoNames connector would happily be asked about a local id like `kbga-places-233` and
+   * (after blind prefix stripping) fetch `geonameId=-places-233`, silently producing
+   * garbage such as `link: https://www.geonames.org/undefined`.
+   *
+   * @param {string} id
+   * @returns {boolean}
+   */
+  accepts(id) {
+    if (!this._prefix) {
+      return true;
+    }
+    return typeof id === 'string' && id.startsWith(`${this._prefix}-`);
+  }
+
+  /**
+   * Remove this connector's prefix from `id`, leaving ids that do not carry it untouched.
+   * See accepts() - ids from other connectors/local register entries must pass through
+   * unchanged rather than being chopped at a fixed offset.
+   *
+   * @param {string} id
+   * @returns {string}
+   */
+  stripPrefix(id) {
+    if (!this._prefix || !this.accepts(id)) {
+      return id;
+    }
+    return id.substring(this._prefix.length + 1);
+  }
+
+  /**
    * Query the authority and return a RegistryResult.
    *
    * @param {String} key the search string
