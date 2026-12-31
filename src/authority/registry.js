@@ -64,10 +64,52 @@ export class Registry {
         : [];
     this._idAttribute = null;
     this._labelAttribute = null;
+    this._connectorId = this.resolveConnectorId(configElem);
+  }
+
+  /**
+   * The name a `fields` mapping writes when it asks for the reserved `connector` source - i.e.
+   * where a match came from, as a short, machine-friendly token rather than the display-oriented
+   * `provider` property ("GND", "Reconciliation (gnd)", ...).
+   *
+   * An explicit `source` attribute on the connector wins, then its `prefix` - which already names
+   * the authority and is what its ids are prefixed with - and finally the connector type in lower
+   * case, with a trailing "Service" dropped (`GND` -> `gnd`, `ReconciliationService` ->
+   * `reconciliation`). `Custom` replaces that last fallback with its own register name, see
+   * custom.js: the entries it produces itself *are* that register.
+   *
+   * @param {Element} configElem the <pb-authority> element
+   * @returns {string}
+   */
+  resolveConnectorId(configElem) {
+    const declared = (configElem.getAttribute('source') || '').trim();
+    if (declared) {
+      return declared;
+    }
+    const prefix = (configElem.getAttribute('prefix') || '').trim();
+    if (prefix) {
+      return prefix;
+    }
+    const connector = (
+      configElem.getAttribute('connector') ||
+      configElem.getAttribute('name') ||
+      ''
+    ).trim();
+    return connector.replace(/Service$/, '').toLowerCase();
   }
 
   get register() {
     return this._register;
+  }
+
+  /**
+   * This connector's own name for the authority it queries, see resolveConnectorId. Used as the
+   * value of the reserved `connector` source in a `fields` mapping.
+   *
+   * @returns {string}
+   */
+  get connectorId() {
+    return this._connectorId;
   }
 
   /**
@@ -254,11 +296,18 @@ export class Registry {
    * Build the `properties` map to attach to a selected match, per this connector's `fields`
    * config (see parseFieldsConfig and effectiveFields). A source of `id`/`label`/`type`/`score`
    * is read directly off the candidate `item` (as returned by this connector's own `query()`);
-   * a source of `extend:propId` is fetched via one batched `fetchExtend()` call. Only the `label`
-   * source is slug-escaped (see `slugify`) - `id`/`type`/`score`/extend-sourced values are used
-   * as-is, since they are typically already-safe tokens or, for extend properties, may be URIs
-   * that slugifying would corrupt. A mapping whose source has no value on this particular item
-   * (e.g. an unset `extend:` property) is silently omitted, not written as an empty string.
+   * a source of `extend:propId` is fetched via one batched `fetchExtend()` call. The reserved
+   * source `connector` does not read the item at all: it resolves to this connector's own name
+   * (see connectorId), which is how a mapping can record *where* a match came from - e.g.
+   * `source=connector` writes `@source="gnd"`, `@source="tp-reconc"` or the local register's
+   * name, depending on which authority answered. Any other source is simply an item property,
+   * so `provider` (the display name the connectors set for their own UI badge) remains usable.
+   *
+   * Only the `label` source is slug-escaped (see `slugify`) - `id`/`type`/`score`/extend-sourced
+   * values are used as-is, since they are typically already-safe tokens or, for extend properties,
+   * may be URIs that slugifying would corrupt. A mapping whose source has no value on this
+   * particular item (e.g. an unset `extend:` property) is silently omitted, not written as an
+   * empty string.
    *
    * @param {Object} item one result item as returned by this connector's query()
    * @param {{target: string, source: string}[]} [extraFields] lower-priority pairs appended to
@@ -267,7 +316,21 @@ export class Registry {
    * @returns {Promise<Object.<string, string>>} promise resolving to the properties map
    */
   async buildProperties(item, extraFields = []) {
-    const fields = this.effectiveFields(extraFields);
+    return this.resolveProperties(item, this.effectiveFields(extraFields), this._connectorId);
+  }
+
+  /**
+   * Resolve an already merged field list against a candidate item. Extracted from
+   * buildProperties() so `Custom` can apply a nested connector's declaration *and* that
+   * connector's own provenance (see connectorId) in one step - the reserved `connector` source
+   * must name the authority which produced this match, not the wrapper around it.
+   *
+   * @param {Object} item one result item
+   * @param {{target: string, source: string}[]} fields the merged mapping to apply
+   * @param {string} connectorId the value the reserved `connector` source resolves to
+   * @returns {Promise<Object.<string, string>>} promise resolving to the properties map
+   */
+  async resolveProperties(item, fields, connectorId) {
     const extendSources = [
       ...new Set(
         fields
@@ -283,9 +346,14 @@ export class Registry {
 
     const properties = {};
     fields.forEach(({ target, source }) => {
-      const value = source.startsWith('extend:')
-        ? extended[source.slice('extend:'.length)]
-        : item[source];
+      let value;
+      if (source === 'connector') {
+        value = connectorId;
+      } else if (source.startsWith('extend:')) {
+        value = extended[source.slice('extend:'.length)];
+      } else {
+        value = item[source];
+      }
       if (value === undefined || value === null || value === '') {
         return;
       }

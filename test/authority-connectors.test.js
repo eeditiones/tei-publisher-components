@@ -85,6 +85,72 @@ describe('Registry: fields mapping', () => {
   });
 });
 
+describe('Registry: provenance of a match', () => {
+  it("maps `connector` to the connector's prefix, which names the authority", async () => {
+    const registry = new Registry(
+      connectorEl({
+        name: 'term',
+        connector: 'GND',
+        prefix: 'gnd',
+        fields: 'link=link,source=connector',
+      }),
+    );
+    const properties = await registry.buildProperties({
+      id: 'gnd-118540238',
+      label: 'Goethe',
+      link: 'https://d-nb.info/gnd/118540238',
+    });
+    expect(properties).to.deep.equal({
+      link: 'https://d-nb.info/gnd/118540238',
+      source: 'gnd',
+    });
+  });
+
+  it('lets a connector name its source explicitly, e.g. a service which has no prefix', async () => {
+    const registry = new Registry(
+      connectorEl({
+        name: 'person',
+        connector: 'ReconciliationService',
+        source: 'tp-reconc',
+        fields: 'source=connector',
+      }),
+    );
+    expect((await registry.buildProperties({ id: 'kbga-actors-27' })).source).to.equal('tp-reconc');
+  });
+
+  it("falls back to the connector's type when it has neither prefix nor source", async () => {
+    const gnd = new Registry(
+      connectorEl({ name: 'term', connector: 'GND', fields: 'source=connector' }),
+    );
+    expect((await gnd.buildProperties({ id: 'gnd-1' })).source).to.equal('gnd');
+
+    const service = new Registry(
+      connectorEl({
+        name: 'person',
+        connector: 'ReconciliationService',
+        fields: 'source=connector',
+      }),
+    );
+    expect((await service.buildProperties({ id: 'kbga-actors-27' })).source).to.equal(
+      'reconciliation',
+    );
+  });
+
+  it('leaves ordinary item properties alone, so `provider` is still available as a source', async () => {
+    const registry = new Registry(
+      connectorEl({ name: 'term', connector: 'GND', prefix: 'gnd', fields: 'source=provider' }),
+    );
+    expect((await registry.buildProperties({ id: 'gnd-1', provider: 'GND' })).source).to.equal(
+      'GND',
+    );
+  });
+
+  it('writes nothing when the mapping asks for the source but the connector is unnamed', async () => {
+    const registry = new Registry(connectorEl({ fields: 'source=connector' }));
+    expect(await registry.buildProperties({ id: 'x' })).to.deep.equal({});
+  });
+});
+
 describe('Registry: identity pairs derived from the page convention', () => {
   it('appends the id and label pair when the mapping names neither', async () => {
     const registry = new Registry(connectorEl({ name: 'person', fields: 'link=link' }));
@@ -291,6 +357,48 @@ describe('Custom: nested connector field mappings', () => {
       ref: 'kbga-actors-27',
       key: 'Thurneysen-Eduard',
     });
+  });
+
+  it("records the match's provenance: the nested connector's own name, or the register", async () => {
+    const custom = personWithMappings('link=link,source=connector', [
+      { ...reconciliation, source: 'tp-reconc' },
+      { connector: 'GND', prefix: 'gnd' },
+    ]);
+    custom._connectors[0].query = async () => ({
+      totalItems: 1,
+      items: [{ id: 'kbga-actors-27', label: 'Thurneysen', register: 'person' }],
+    });
+    custom._connectors[1].query = async () => ({
+      totalItems: 1,
+      items: [{ id: 'gnd-118540238', label: 'Goethe', register: 'person' }],
+    });
+
+    const { items } = await custom.query('x');
+    expect(
+      (await custom.buildProperties(items[0])).source,
+      'a match from the nested reconciliation service names that service',
+    ).to.equal('tp-reconc');
+    expect((await custom.buildProperties(items[1])).source, 'a GND match names GND').to.equal(
+      'gnd',
+    );
+    // No origin: this item was produced by the wrapper from its own register, which is the
+    // authority that answered - so the register's name, not the generic "custom".
+    expect(
+      (await custom.buildProperties({ id: 'kbga-actors-403', label: 'Barth', register: 'person' }))
+        .source,
+      'a local register hit names the register',
+    ).to.equal('person');
+  });
+
+  it('lets the wrapper name the source of its local hits', async () => {
+    const custom = new Custom(
+      '/exist/apps/tp-reconc',
+      customEl(
+        { name: 'person', connector: 'Custom', source: 'local', fields: 'source=connector' },
+        [],
+      ),
+    );
+    expect((await custom.buildProperties({ id: 'kbga-actors-403' })).source).to.equal('local');
   });
 });
 

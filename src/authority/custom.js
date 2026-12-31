@@ -22,6 +22,21 @@ export class Custom extends Registry {
     return this._editable;
   }
 
+  /**
+   * The entries this wrapper serves from its own register are *that register's* entries, so the
+   * reserved `connector` source resolves to the register's name (e.g. "person") instead of the
+   * generic "custom" - the register is the authority that answered. An explicit `source`
+   * attribute still wins, and matches of nested connectors name those connectors instead (see
+   * buildProperties).
+   *
+   * @param {Element} configElem the <pb-authority connector="Custom"> element
+   * @returns {string}
+   */
+  resolveConnectorId(configElem) {
+    const declared = (configElem.getAttribute('source') || '').trim();
+    return declared || this._register || super.resolveConnectorId(configElem);
+  }
+
   async query(key) {
     return new Promise(resolve => {
       fetch(
@@ -72,13 +87,22 @@ export class Custom extends Registry {
    * filled in by Registry.effectiveFields if neither names it. A local register hit is produced
    * by this wrapper itself, so it uses the wrapper's mapping throughout.
    *
+   * The reserved `connector` source (see Registry.connectorId) resolves per match, not per
+   * wrapper: a target the mapping records as the match's provenance names the nested connector
+   * which produced the item, or this register for a local hit - otherwise `@source` would claim
+   * the wrapper for every authority it federates.
+   *
    * @param {Object} item one result item as returned by query() - carrying `origin`, the index
    *   of the nested connector it came from
    * @returns {Promise<Object.<string, string>>} promise resolving to the properties map
    */
   async buildProperties(item) {
     const origin = Number.isInteger(item.origin) ? this._connectors[item.origin] : null;
-    return super.buildProperties(item, origin ? origin.declaredFields : []);
+    return this.resolveProperties(
+      item,
+      this.effectiveFields(origin ? origin.declaredFields : []),
+      origin ? origin.connectorId : this._connectorId,
+    );
   }
 
   info(key, container) {
