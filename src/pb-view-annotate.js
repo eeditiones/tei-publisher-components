@@ -242,6 +242,19 @@ class PbViewAnnotate extends PbView {
         type: String,
       },
       /**
+       * Configures the annotation property holding the entity's human-readable label, if the
+       * application writes one. Empty by default: upstream TEI Publisher writes the id into
+       * `@key` and nothing else.
+       *
+       * Derived from `key` by the page template (`key="ref"` implies `label="key"`), so it is
+       * normally not set by hand. Together the two name the *pair* of attributes an entity
+       * annotation carries; `getKey()`/`getId()`/`getIdAttribute()` below are the only places
+       * that need to know about the pair.
+       */
+      label: {
+        type: String,
+      },
+      /**
        * Optional mapping of annotation type names to key properties
        */
       keyMap: {
@@ -262,6 +275,7 @@ class PbViewAnnotate extends PbView {
   constructor() {
     super();
     this.key = 'ref';
+    this.label = '';
     this.keyMap = {};
     this.caseSensitive = false;
     this._ranges = [];
@@ -436,20 +450,53 @@ class PbViewAnnotate extends PbView {
     this._scheduleMarkerRefresh();
   }
 
-  /** Which JSON property of an annotation's data holds its authority id, for this type. */
+  /**
+   * Which JSON property of an annotation's data holds its authority id, for this type.
+   *
+   * This is the *write* target: a newly created annotation always stores its id here.
+   */
   getKey(type) {
     return this.keyMap[type] || this.key;
   }
 
+  /**
+   * Every property an existing annotation's id may be found under, in the order they are
+   * tried: the configured one first, then the conventional `@ref`/`@key` pair.
+   *
+   * Documents are not necessarily written by *this* application - they may come from another
+   * collection, another project, or from before `key`/`label` were configurable at all. So an
+   * id in the "wrong" attribute is still an id, and reading it is what keeps such a document
+   * editable (and its entities resolvable in the popup) without rewriting it.
+   */
+  getIdCandidates(type) {
+    const candidates = [this.getKey(type), 'ref', 'key'];
+    return candidates.filter((candidate, idx) => candidates.indexOf(candidate) === idx);
+  }
+
+  /**
+   * The id of the entity an annotation refers to, or undefined if it has none (yet).
+   *
+   * `data` is any object with the annotation's properties - an annotation's `properties`, a
+   * parsed `data-annotation` attribute, or submitted form data.
+   */
   getId(data, type) {
-    const primaryKey = this.getKey(type);
-    if (data[primaryKey]) {
-      return data[primaryKey];
-    }
-    if (primaryKey !== 'key' && data.key) {
-      return data.key;
-    }
-    return data[primaryKey];
+    const candidates = this.getIdCandidates(type);
+    const found = candidates.find(candidate => data[candidate]);
+    return found ? data[found] : undefined;
+  }
+
+  /**
+   * Which property actually holds the id of the given annotation - the counterpart of
+   * getKey() for *existing* data.
+   *
+   * Editing must write back to the attribute the annotation already uses: an annotation
+   * created under the other convention keeps its shape instead of being silently migrated
+   * from `@key` to `@ref` (or the other way round). Falls back to the configured property
+   * when the annotation has no id at all, i.e. is being filled in for the first time.
+   */
+  getIdAttribute(data, type) {
+    const candidates = this.getIdCandidates(type);
+    return candidates.find(candidate => data[candidate]) || this.getKey(type);
   }
 
   _resizeHandler() {
