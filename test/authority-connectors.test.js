@@ -85,6 +85,215 @@ describe('Registry: fields mapping', () => {
   });
 });
 
+describe('Registry: identity pairs derived from the page convention', () => {
+  it('appends the id and label pair when the mapping names neither', async () => {
+    const registry = new Registry(connectorEl({ name: 'person', fields: 'link=link' }));
+    registry.setIdentity({ key: 'ref', label: 'key' });
+
+    expect(registry.effectiveFields()).to.deep.equal([
+      { target: 'link', source: 'link' },
+      { target: 'ref', source: 'id' },
+      { target: 'key', source: 'label' },
+    ]);
+    const properties = await registry.buildProperties({
+      id: 'kbga-actors-27',
+      label: 'Thurneysen, Eduard',
+      link: 'https://example.org/27',
+    });
+    expect(properties).to.deep.equal({
+      link: 'https://example.org/27',
+      ref: 'kbga-actors-27',
+      key: 'Thurneysen-Eduard',
+    });
+  });
+
+  it('derives the id only in the legacy convention, which has no label attribute', async () => {
+    const registry = new Registry(connectorEl({ name: 'place', fields: 'link=link' }));
+    registry.setIdentity({ key: 'key' });
+
+    expect(registry.effectiveFields()).to.deep.equal([
+      { target: 'link', source: 'link' },
+      { target: 'key', source: 'id' },
+    ]);
+  });
+
+  it('derives the full pair for a connector which declares no fields at all', () => {
+    const registry = new Registry(connectorEl({ name: 'person' }));
+    registry.setIdentity({ key: 'ref', label: 'key' });
+    expect(registry.effectiveFields()).to.deep.equal([
+      { target: 'ref', source: 'id' },
+      { target: 'key', source: 'label' },
+    ]);
+  });
+
+  it('leaves a mapping that names the identity alone', async () => {
+    const registry = new Registry(
+      connectorEl({ name: 'person', fields: 'ref=id,key=label,link=link' }),
+    );
+    registry.setIdentity({ key: 'ref', label: 'key' });
+    expect(registry.effectiveFields()).to.deep.equal([
+      { target: 'ref', source: 'id' },
+      { target: 'key', source: 'label' },
+      { target: 'link', source: 'link' },
+    ]);
+  });
+
+  it('treats any target mapped from the id as covering it, but still derives the label', () => {
+    const registry = new Registry(connectorEl({ name: 'person', fields: 'myref=id' }));
+    registry.setIdentity({ key: 'ref', label: 'key' });
+    expect(registry.effectiveFields()).to.deep.equal([
+      { target: 'myref', source: 'id' },
+      { target: 'key', source: 'label' },
+    ]);
+  });
+
+  it('derives nothing on a page which declares no convention (unchanged behaviour)', async () => {
+    const withExtras = new Registry(connectorEl({ name: 'place', fields: 'link=link' }));
+    expect(withExtras.effectiveFields()).to.deep.equal([{ target: 'link', source: 'link' }]);
+
+    const withoutFields = new Registry(connectorEl({ name: 'place' }));
+    expect(withoutFields.effectiveFields()).to.deep.equal([{ target: 'key', source: 'id' }]);
+    expect(await withoutFields.buildProperties({ id: 'kbga-places-233' })).to.deep.equal({
+      key: 'kbga-places-233',
+    });
+  });
+});
+
+describe('Custom: nested connector field mappings', () => {
+  let fetchStub;
+
+  beforeEach(() => {
+    // Custom.query() asks the local register first; the nested connectors' own query() is
+    // replaced per test, so this stub only ever answers that first request.
+    fetchStub = sinon.stub(window, 'fetch').resolves({ ok: true, json: async () => [] });
+  });
+
+  afterEach(() => {
+    fetchStub.restore();
+  });
+
+  /**
+   * A person Custom with the page's id+label convention declared, as annotate-tei.html wires it.
+   */
+  function personWithMappings(wrapperFields, nested) {
+    const custom = new Custom(
+      '/exist/apps/tp-reconc',
+      customEl({ name: 'person', connector: 'Custom', fields: wrapperFields }, nested),
+    );
+    custom.setIdentity({ key: 'ref', label: 'key' });
+    fetchStub.resetHistory();
+    return custom;
+  }
+
+  const reconciliation = {
+    connector: 'ReconciliationService',
+    endpoint: '/api/reconcile',
+    type: 'person',
+  };
+
+  it('tags each result with the nested connector it came from', async () => {
+    const custom = personWithMappings('link=link', [
+      reconciliation,
+      { connector: 'GND', prefix: 'gnd' },
+    ]);
+    custom._connectors[0].query = async () => ({
+      totalItems: 1,
+      items: [{ id: 'kbga-actors-27', label: 'Thurneysen', register: 'person' }],
+    });
+    custom._connectors[1].query = async () => ({
+      totalItems: 1,
+      items: [{ id: 'gnd-118540238', label: 'Goethe', register: 'person' }],
+    });
+
+    const { items } = await custom.query('x');
+    expect(items.map(item => item.origin)).to.deep.equal([0, 1]);
+  });
+
+  it("applies a nested connector's own mapping to the matches it produced", async () => {
+    const custom = personWithMappings('link=link,gnd=extend:gnd', [
+      { ...reconciliation, fields: 'thesaurus=extend:thesaurus' },
+      { connector: 'GND', prefix: 'gnd' },
+    ]);
+    custom._connectors[0].query = async () => ({
+      totalItems: 1,
+      items: [
+        {
+          id: 'kbga-actors-27',
+          label: 'Thurneysen, Eduard',
+          link: 'https://example.org/27',
+          register: 'person',
+        },
+      ],
+    });
+    custom._connectors[1].query = async () => ({
+      totalItems: 1,
+      items: [
+        {
+          id: 'gnd-118540238',
+          label: 'Goethe',
+          link: 'https://d-nb.info/gnd/118540238',
+          register: 'person',
+        },
+      ],
+    });
+    // Custom delegates extend lookups to the nested connectors; stub the delegation so this
+    // test is about what the merged mapping asks for, not about a remote service.
+    custom.fetchExtend = async () => ({
+      gnd: 'https://d-nb.info/gnd/118540238',
+      thesaurus: 'https://example.org/thesaurus/2',
+    });
+
+    const { items } = await custom.query('x');
+    expect(await custom.buildProperties(items[0])).to.deep.equal({
+      link: 'https://example.org/27',
+      gnd: 'https://d-nb.info/gnd/118540238',
+      thesaurus: 'https://example.org/thesaurus/2',
+      ref: 'kbga-actors-27',
+      key: 'Thurneysen-Eduard',
+    });
+    // Same wrapper, other nested connector, which declares no mapping of its own: no thesaurus.
+    expect(await custom.buildProperties(items[1])).to.deep.equal({
+      link: 'https://d-nb.info/gnd/118540238',
+      gnd: 'https://d-nb.info/gnd/118540238',
+      ref: 'gnd-118540238',
+      key: 'Goethe',
+    });
+  });
+
+  it('lets the nested mapping win for a target both declare', async () => {
+    const custom = personWithMappings('ref=id,key=label', [
+      { connector: 'GND', prefix: 'gnd', fields: 'key=link' },
+    ]);
+    const properties = await custom.buildProperties({
+      id: 'gnd-118540238',
+      label: 'Goethe',
+      link: 'https://d-nb.info/gnd/118540238',
+      origin: 0,
+    });
+    expect(properties).to.deep.equal({
+      ref: 'gnd-118540238',
+      key: 'https://d-nb.info/gnd/118540238',
+    });
+  });
+
+  it('uses the wrapper mapping for a local register hit, which no nested connector produced', async () => {
+    const custom = personWithMappings('link=link', [
+      { ...reconciliation, fields: 'thesaurus=extend:thesaurus' },
+    ]);
+    custom.fetchExtend = async () => ({ thesaurus: 'https://example.org/thesaurus/2' });
+    const properties = await custom.buildProperties({
+      id: 'kbga-actors-27',
+      label: 'Thurneysen, Eduard',
+      link: 'https://example.org/27',
+    });
+    expect(properties).to.deep.equal({
+      link: 'https://example.org/27',
+      ref: 'kbga-actors-27',
+      key: 'Thurneysen-Eduard',
+    });
+  });
+});
+
 describe('Custom: local register copy contract', () => {
   let fetchStub;
 
@@ -107,13 +316,10 @@ describe('Custom: local register copy contract', () => {
   function twoConnectorCustom() {
     const custom = new Custom(
       '/exist/apps/tp-reconc',
-      customEl(
-        { name: 'person', connector: 'Custom', fields: 'ref=id,gnd=extend:gnd' },
-        [
-          { connector: 'ReconciliationService', endpoint: '/api/reconcile', type: 'person' },
-          { connector: 'GND', prefix: 'gnd' },
-        ],
-      ),
+      customEl({ name: 'person', connector: 'Custom', fields: 'ref=id,gnd=extend:gnd' }, [
+        { connector: 'ReconciliationService', endpoint: '/api/reconcile', type: 'person' },
+        { connector: 'GND', prefix: 'gnd' },
+      ]),
     );
     // Constructing ReconciliationService already fetched its manifest; only calls made by
     // the behaviour under test should count below.
@@ -121,7 +327,7 @@ describe('Custom: local register copy contract', () => {
     return custom;
   }
 
-  it('skips an id-only record and copies the next connector\'s real record instead', async () => {
+  it("skips an id-only record and copies the next connector's real record instead", async () => {
     const custom = twoConnectorCustom();
     custom._connectors[0].getRecord = async id => ({ id });
     custom._connectors[1].getRecord = async () => ({

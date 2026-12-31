@@ -44,10 +44,17 @@ export class Custom extends Registry {
           });
           let totalItems = json.length;
 
-          for (const connector of this._connectors) {
+          for (const [origin, connector] of this._connectors.entries()) {
             // eslint-disable-next-line no-await-in-loop
             const dr = await connector.query(key);
-            results = results.concat(dr.items.filter(result => !localResults.has(result.id)));
+            results = results.concat(
+              dr.items
+                .filter(result => !localResults.has(result.id))
+                // Remember which wrapped connector produced this item: buildProperties() uses
+                // it to apply that connector's own `fields` (see effectiveFields). A number, so
+                // an item stays plain data.
+                .map(result => ({ ...result, origin })),
+            );
             totalItems += dr.totalItems;
           }
           resolve({
@@ -56,6 +63,22 @@ export class Custom extends Registry {
           });
         });
     });
+  }
+
+  /**
+   * Apply the mapping that belongs to the match: a nested connector which declares its own
+   * `fields` gets to decide the targets it names (it knows best what its service returns),
+   * everything else falls back to this wrapper's mapping, and the page's identity convention is
+   * filled in by Registry.effectiveFields if neither names it. A local register hit is produced
+   * by this wrapper itself, so it uses the wrapper's mapping throughout.
+   *
+   * @param {Object} item one result item as returned by query() - carrying `origin`, the index
+   *   of the nested connector it came from
+   * @returns {Promise<Object.<string, string>>} promise resolving to the properties map
+   */
+  async buildProperties(item) {
+    const origin = Number.isInteger(item.origin) ? this._connectors[item.origin] : null;
+    return super.buildProperties(item, origin ? origin.declaredFields : []);
   }
 
   info(key, container) {

@@ -2,7 +2,8 @@
 
 /**
  * Default target=source field mapping used when a <pb-authority> does not configure its own
- * `fields` attribute: reproduces the connector's previous, hardcoded behaviour of writing the
+ * `fields` attribute and the page does not declare an entity identifier convention (see
+ * Registry.setIdentity): reproduces the connector's previous, hardcoded behaviour of writing the
  * matched entry's id into a single "key" property. Kept as one shared constant so every
  * connector's default is guaranteed identical and stays in sync if the default ever changes.
  */
@@ -55,10 +56,87 @@ export class Registry {
     };
     this._register = this._config.name;
     this._fields = parseFieldsConfig(configElem.getAttribute('fields'));
+    // Only what this connector's own `fields` attribute declares, [] if it declares none - see
+    // effectiveFields() for why the two have to be kept apart.
+    this._declaredFields =
+      configElem.getAttribute('fields') && configElem.getAttribute('fields').trim()
+        ? this._fields
+        : [];
+    this._idAttribute = null;
+    this._labelAttribute = null;
   }
 
   get register() {
     return this._register;
+  }
+
+  /**
+   * The mapping this connector declares itself, in declaration order, empty if it has no
+   * `fields` attribute at all.
+   *
+   * @returns {{target: string, source: string}[]}
+   */
+  get declaredFields() {
+    return this._declaredFields;
+  }
+
+  /**
+   * Declare where the current page keeps an entity's id and, if it has one, its label. This is
+   * what makes the `fields` mapping fall back to the page's convention: a connector that maps
+   * only extra properties (e.g. `fields="link=link,thesaurus=extend:thesaurus"`) writes the id
+   * and the label as well, into the attributes the page uses for them, without repeating the
+   * convention in every connector - and without the mapping silently disagreeing with the one
+   * the editor and the server module use.
+   *
+   * Leaving this unset (the default outside the annotation editor) preserves the previous
+   * behaviour: `fields` is used exactly as written, and a connector without one writes the id
+   * into "key" (see DEFAULT_FIELDS).
+   *
+   * @param {{key?: string, label?: string}} [identity] the attributes holding the id and the label
+   */
+  setIdentity({ key, label } = {}) {
+    this._idAttribute = key && key.trim() ? key.trim() : null;
+    this._labelAttribute = label && label.trim() ? label.trim() : null;
+  }
+
+  /**
+   * The attribute this page uses for an entity's id, or null if it declares no convention (see
+   * setIdentity). Used as the fallback target when a properties lookup fails entirely - writing
+   * the id into a hardcoded "key" there would contradict a page which configured another one.
+   *
+   * @returns {string|null}
+   */
+  get idAttribute() {
+    return this._idAttribute;
+  }
+
+  /**
+   * The mapping actually used for a match: this connector's own declaration (declaredFields),
+   * then anything the caller adds - `Custom` passes the *nested* connector's own declaration
+   * here, so for a target both mention the more specific (nested) one wins, while targets only
+   * the wrapper mentions still apply to every match it federates. Finally, if none of those say
+   * where an entity's id and label go, the identity pair(s) derived from the page's declared
+   * convention (see setIdentity) are appended - so a mapping may mention the identity, all of
+   * it, or none of it.
+   *
+   * @param {{target: string, source: string}[]} [extra] lower-priority pairs appended to this
+   *   connector's own
+   * @returns {{target: string, source: string}[]}
+   */
+  effectiveFields(extra = []) {
+    const fields = [...this._declaredFields, ...extra];
+    if (!this._idAttribute) {
+      // No identity convention declared: unchanged behaviour for any page outside the
+      // annotation editor - an explicit mapping as written, the historical default otherwise.
+      return fields.length > 0 ? fields : parseFieldsConfig(null);
+    }
+    if (!fields.some(field => field.source === 'id')) {
+      fields.push({ target: this._idAttribute, source: 'id' });
+    }
+    if (this._labelAttribute && !fields.some(field => field.source === 'label')) {
+      fields.push({ target: this._labelAttribute, source: 'label' });
+    }
+    return fields;
   }
 
   /**
@@ -174,7 +252,7 @@ export class Registry {
 
   /**
    * Build the `properties` map to attach to a selected match, per this connector's `fields`
-   * config (see parseFieldsConfig). A source of `id`/`label`/`type`/`score`
+   * config (see parseFieldsConfig and effectiveFields). A source of `id`/`label`/`type`/`score`
    * is read directly off the candidate `item` (as returned by this connector's own `query()`);
    * a source of `extend:propId` is fetched via one batched `fetchExtend()` call. Only the `label`
    * source is slug-escaped (see `slugify`) - `id`/`type`/`score`/extend-sourced values are used
@@ -183,22 +261,31 @@ export class Registry {
    * (e.g. an unset `extend:` property) is silently omitted, not written as an empty string.
    *
    * @param {Object} item one result item as returned by this connector's query()
+   * @param {{target: string, source: string}[]} [extraFields] lower-priority pairs appended to
+   *   this connector's own mapping (see effectiveFields); used by Custom to apply a nested
+   *   connector's own `fields` to matches that connector produced
    * @returns {Promise<Object.<string, string>>} promise resolving to the properties map
    */
-  async buildProperties(item) {
+  async buildProperties(item, extraFields = []) {
+    const fields = this.effectiveFields(extraFields);
     const extendSources = [
       ...new Set(
-        this._fields
+        fields
           .map(({ source }) => source)
           .filter(source => source.startsWith('extend:'))
           .map(source => source.slice('extend:'.length)),
       ),
     ];
-    const extended = extendSources.length > 0 ? await this.fetchExtend(item.id, extendSources).catch(() => ({})) : {};
+    const extended =
+      extendSources.length > 0
+        ? await this.fetchExtend(item.id, extendSources).catch(() => ({}))
+        : {};
 
     const properties = {};
-    this._fields.forEach(({ target, source }) => {
-      const value = source.startsWith('extend:') ? extended[source.slice('extend:'.length)] : item[source];
+    fields.forEach(({ target, source }) => {
+      const value = source.startsWith('extend:')
+        ? extended[source.slice('extend:'.length)]
+        : item[source];
       if (value === undefined || value === null || value === '') {
         return;
       }
