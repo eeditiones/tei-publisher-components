@@ -71,6 +71,25 @@ export class PbAuthorityLookup extends themableMixin(pbMixin(LitElement)) {
         type: Boolean,
         attribute: 'auto',
       },
+      /**
+       * The attribute the surrounding page uses to store an entity's *id* - e.g. `key` (the TEI
+       * Publisher default) or `ref`. Connectors of this lookup then fall back to that convention:
+       * a `fields` mapping which does not say where the id (and label) go gets the respective
+       * pair appended, so a mapping only has to name the *extra* properties. Leave unset if the
+       * page has no such convention - `fields` is then used exactly as written.
+       *
+       * @see Registry.setIdentity
+       */
+      key: {
+        type: String,
+      },
+      /**
+       * The attribute the page uses for an entity's human-readable label, if it has one. Only
+       * meaningful together with `key`.
+       */
+      label: {
+        type: String,
+      },
       _results: {
         type: Array,
       },
@@ -121,6 +140,7 @@ export class PbAuthorityLookup extends themableMixin(pbMixin(LitElement)) {
     waitOnce('pb-page-ready', () => {
       const connectors = createConnectors(this.getEndpoint(), this);
       connectors.forEach(connector => {
+        connector.setIdentity({ key: this.key, label: this.label });
         this._authorities[connector.register] = connector;
       });
       if (this.autoLookup) {
@@ -198,6 +218,7 @@ export class PbAuthorityLookup extends themableMixin(pbMixin(LitElement)) {
   }
 
   _formatItem(item) {
+    const label = item.labelIsHtml ? unsafeHTML(item.label) : item.label;
     return html`
       <li>
         <div>
@@ -213,9 +234,7 @@ export class PbAuthorityLookup extends themableMixin(pbMixin(LitElement)) {
               />
             </svg>
           </button>
-          ${item.link
-            ? html`<a target="_blank" href="${item.link}">${unsafeHTML(item.label)}</a>`
-            : html`${unsafeHTML(item.label)}`}
+          ${item.link ? html`<a target="_blank" href="${item.link}">${label}</a>` : html`${label}`}
           <div class="badges">
             ${item.occurrences > 0
               ? html`<span class="occurrences badge" part="occurrences">${item.occurrences}</span>`
@@ -351,14 +370,19 @@ export class PbAuthorityLookup extends themableMixin(pbMixin(LitElement)) {
     `;
   }
 
-  _select(item) {
+  async _select(item) {
     const connector = this._authorities[item.register];
+    // If the connector cannot produce the mapped properties at all, fall back to the page's id
+    // attribute rather than a hardcoded "key" (see Registry.idAttribute).
+    const properties = connector
+      ? await connector
+          .buildProperties(item)
+          .catch(() => ({ [connector.idAttribute || 'key']: item.id }))
+      : { key: item.id };
     const options = {
       strings: item.strings,
       type: item.register,
-      properties: {
-        ref: item.id,
-      },
+      properties,
     };
     if (connector) {
       connector

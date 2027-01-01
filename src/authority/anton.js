@@ -60,7 +60,7 @@ export class Anton extends Registry {
     if (!key) {
       return Promise.resolve({});
     }
-    const id = this._prefix ? key.substring(this._prefix.length + 1) : key;
+    const id = this.stripPrefix(key);
     const label = this.getLabelField();
     return new Promise(resolve => {
       this.getRecord(id).then(json => {
