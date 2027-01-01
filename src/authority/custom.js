@@ -24,17 +24,25 @@ export class Custom extends Registry {
 
   /**
    * The entries this wrapper serves from its own register are *that register's* entries, so the
-   * reserved `connector` source resolves to the register's name (e.g. "person") instead of the
-   * generic "custom" - the register is the authority that answered. An explicit `source`
-   * attribute still wins, and matches of nested connectors name those connectors instead (see
-   * buildProperties).
+   * reserved `connector` source resolves to the register rather than to the generic "custom" -
+   * the register is the authority that answered. Prefixed `register_<name>` (matching the
+   * `/api/register/<name>` route the entries come from), so a local hit stays distinguishable
+   * from any *external* authority called e.g. "person", and so the token says what kind of
+   * authority answered rather than only which one.
+   *
+   * An explicit `source` attribute on the wrapper still wins, and matches of nested connectors
+   * name those connectors instead (see buildProperties). A wrapper without a `name` (and thus
+   * without a register) falls back to its type, like any other connector.
    *
    * @param {Element} configElem the <pb-authority connector="Custom"> element
    * @returns {string}
    */
   resolveConnectorId(configElem) {
     const declared = (configElem.getAttribute('source') || '').trim();
-    return declared || this._register || super.resolveConnectorId(configElem);
+    if (declared) {
+      return declared;
+    }
+    return this._register ? `register_${this._register}` : super.resolveConnectorId(configElem);
   }
 
   async query(key) {
@@ -89,8 +97,8 @@ export class Custom extends Registry {
    *
    * The reserved `connector` source (see Registry.connectorId) resolves per match, not per
    * wrapper: a target the mapping records as the match's provenance names the nested connector
-   * which produced the item, or this register for a local hit - otherwise `@source` would claim
-   * the wrapper for every authority it federates.
+   * which produced the item, or `register_<name>` for a local hit - otherwise `@source` would
+   * claim the wrapper for every authority it federates.
    *
    * @param {Object} item one result item as returned by query() - carrying `origin`, the index
    *   of the nested connector it came from

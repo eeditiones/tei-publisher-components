@@ -382,12 +382,21 @@ describe('Custom: nested connector field mappings', () => {
       'gnd',
     );
     // No origin: this item was produced by the wrapper from its own register, which is the
-    // authority that answered - so the register's name, not the generic "custom".
+    // authority that answered - so the register, prefixed as such, not the generic "custom".
     expect(
       (await custom.buildProperties({ id: 'kbga-actors-403', label: 'Barth', register: 'person' }))
         .source,
       'a local register hit names the register',
-    ).to.equal('person');
+    ).to.equal('register_person');
+  });
+
+  it('prefixes a local hit with the register so it cannot be mistaken for an external authority', async () => {
+    // An authority actually called "person" would otherwise be indistinguishable from a hit in
+    // this app's own "person" register, even though only one of them is local data.
+    const custom = personWithMappings('source=connector', []);
+    expect((await custom.buildProperties({ id: 'kbga-actors-403' })).source).to.equal(
+      'register_person',
+    );
   });
 
   it('lets the wrapper name the source of its local hits', async () => {

@@ -75,7 +75,7 @@ export class Registry {
    * An explicit `source` attribute on the connector wins, then its `prefix` - which already names
    * the authority and is what its ids are prefixed with - and finally the connector type in lower
    * case, with a trailing "Service" dropped (`GND` -> `gnd`, `ReconciliationService` ->
-   * `reconciliation`). `Custom` replaces that last fallback with its own register name, see
+   * `reconciliation`). `Custom` replaces that last fallback with `register_<name>`, see
    * custom.js: the entries it produces itself *are* that register.
    *
    * @param {Element} configElem the <pb-authority> element
@@ -299,8 +299,9 @@ export class Registry {
    * a source of `extend:propId` is fetched via one batched `fetchExtend()` call. The reserved
    * source `connector` does not read the item at all: it resolves to this connector's own name
    * (see connectorId), which is how a mapping can record *where* a match came from - e.g.
-   * `source=connector` writes `@source="gnd"`, `@source="tp-reconc"` or the local register's
-   * name, depending on which authority answered. Any other source is simply an item property,
+   * `source=connector` writes `@source="gnd"`, `@source="tp-reconc"` or `@source="register_person"`
+   * for an entry from the local "person" register, depending on which authority answered. Any
+   * other source is simply an item property,
    * so `provider` (the display name the connectors set for their own UI badge) remains usable.
    *
    * Only the `label` source is slug-escaped (see `slugify`) - `id`/`type`/`score`/extend-sourced
